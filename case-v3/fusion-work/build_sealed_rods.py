@@ -1,0 +1,213 @@
+"""Four underside fasteners in the original enclosure outline."""
+from itertools import combinations
+from pathlib import Path
+import math
+import sys
+import zipfile
+
+if sys.platform == 'win32':
+    sys.path.append('C:/Program Files/FreeCAD 1.1/lib')
+import FreeCAD as App
+import MeshPart
+import Part
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / 'case-v3/output/boitier-ecrous-baguettes'
+SOURCE = OUT.parent
+REAR = -119.8239922077922
+V = App.Vector
+
+def box(x0, x1, y0, y1, z0, z1):
+    return Part.makeBox(x1-x0, y1-y0, z1-z0, V(x0,y0,z0))
+
+def cylinder(radius, start, end):
+    direction = end-start
+    return Part.makeCylinder(radius, direction.Length, start, direction)
+
+def union(*shapes):
+    return shapes[0].multiFuse(list(shapes[1:])).removeSplitter() if len(shapes)>1 else shapes[0]
+
+def hex_prism(center, axis, flat, length, across=V(1,0,0)):
+    other = axis.cross(across)
+    other.normalize()
+    radius = flat/math.sqrt(3)
+    points = [center+across*(radius*math.cos(math.radians(30+i*60)))+
+              other*(radius*math.sin(math.radians(30+i*60))) for i in range(6)]
+    return Part.Face(Part.makePolygon(points+[points[0]])).extrude(axis*length)
+
+def shifted(shape, y):
+    result = shape.copy()
+    result.translate(V(0,y,0))
+    return result
+
+def overlap(a,b):
+    if not a.BoundBox.intersect(b.BoundBox):
+        return 0.0
+    return a.common(b).Volume
+
+def assert_clear(name, a,b,tolerance=.005):
+    volume=overlap(a,b)
+    assert volume < tolerance, (name, volume, str(a.common(b).BoundBox))
+    return volume
+
+def mesh_export(name, shape, flip=False):
+    printable=shape.copy()
+    printable.rotate(V(0,0,0),V(1,0,0),-90 if flip else 90)
+    bb=printable.BoundBox
+    printable.translate(V(-(bb.XMin+bb.XMax)/2,-(bb.YMin+bb.YMax)/2,-bb.ZMin))
+    mesh=MeshPart.meshFromShape(Shape=printable,LinearDeflection=.01,
+                               AngularDeflection=.12,Relative=False)
+    # OCCT's spline control-point bounds can exceed the physical surface.
+    # Place the tessellated mesh itself on the bed, not the loose BRep bounds.
+    bounds=mesh.BoundBox
+    mesh.translate(-(bounds.XMin+bounds.XMax)/2,-(bounds.YMin+bounds.YMax)/2,-bounds.ZMin)
+    mesh.write(str(OUT/'stl'/(name+'.stl')))
+    return {'volume_mm3':shape.Volume,'facets':mesh.CountFacets,'solids':len(shape.Solids)}
+
+
+def vertical_bore(x, z, radius, lo, hi):
+    return cylinder(radius,V(x,lo,z),V(x,hi,z))
+
+
+def build():
+    OUT.mkdir(exist_ok=True)
+    shell = Part.read(str(SOURCE/'clockinator-v3-parts.step')).Solids[0]
+    light,stop,snooze,plate,lid = Part.read(str(SOURCE/'prototype-buttons-v2/buttons-prototype.step')).Solids
+    hardware = {}
+    tools = {}
+    covers = {}
+    floor = -42.58416753246753
+    # A rib hanging from each corner of the lid ends in a flat nut seat.
+    # Load the nut from inside the detached lid before fitting the keeper.
+    for sign in (-1,1):
+        def rib_box(a,b,lo,hi,z0,z1):
+            xl,xr=sorted((sign*a,sign*b))
+            return box(xl,xr,lo,hi,z0,z1)
+        for end,z,half,top in [('arriere',-113.7,3.0,20.8),('avant',-29,6,32)]:
+            name=end+('-gauche' if sign<0 else '-droite')
+            x=sign*58.2
+            post=rib_box(54.15,56.35,floor+8,top,z-half,z+half)
+            post=union(post,rib_box(54.15,62.1,floor+21.0,top,z-half,z-half+2))
+            foot=rib_box(54.15,62.25,floor+8,floor+12,z-half,z+half)
+            support=rib_box(54.8,64.1,floor+1.8,floor+8,z-half,z+half)
+            # Intersect the bottom pad with the base's rounded floor silhouette.
+            support=support.cut(box(-100,100,-100,floor+2.4,z-half-1,z+half+1))
+            # Carry the pedestal down to the flat interior floor.
+            pedestal=rib_box(54.8,62.25,floor+.9,floor+3,z-half,z+half)
+            support=union(support,pedestal)
+            shaft=vertical_bore(x,z,1.75,floor-1,floor+13)
+            head=vertical_bore(x,z,3.2,floor-1,floor+3.2)
+            # The rear lower edge has an exterior fillet; keep the added
+            # pedestal above the original outside surface at this location.
+            # A second ordinary screw holds an opaque keeper and acts as a
+            # steel rotation stop beside one flat of the closure nut.
+            stop_z=z+4.36
+            seat=floor+12
+            region=rib_box(54.15,62.45,seat-4,seat,z-3.6,stop_z+3.4)
+            foot=union(foot,region)
+            stop_hole=vertical_bore(x,stop_z,1.59,seat-8,seat+8)
+            foot=foot.cut(stop_hole)
+            post=post.cut(vertical_bore(x,z,3.38,seat,seat+5.7))
+            post=post.cut(vertical_bore(x,stop_z,3,seat+5.6,seat+9))
+            lid=union(lid,post,foot).cut(shaft)
+            shell=union(shell,support).cut(shaft).cut(head)
+            # The second nut hangs below the foot in a blind pedestal relief.
+            shell=shell.cut(vertical_bore(x,stop_z,3.55,floor+4.4,floor+8.01))
+            outer=rib_box(54.15,62.4,seat,seat+5.6,z-3.7,stop_z+3.3)
+            # Keep a solid roof above the screw tip. Open round cavity faces the foot.
+            cover=outer.cut(vertical_bore(x,z,3.34,seat-.1,seat+3.6)).cut(stop_hole)
+            cover=cover.cut(post)
+            # Clearance from the inside wall with the cap lowered.
+            cover=cover.cut(rib_box(62.3,70,seat-.1,seat+6,z-4,stop_z+4))
+            covers['coiffe-'+name]=cover.removeSplitter()
+            hardware['vis-butee-'+name]=union(vertical_bore(x,stop_z,1.5,seat-6.4,seat+5.6),
+                                                 vertical_bore(x,stop_z,2.75,seat+5.6,seat+8.6))
+            hardware['ecrou-butee-'+name]=hex_prism(V(x,seat-6.4,stop_z),V(0,1,0),5.5,2.4,across=V(0,0,1)).cut(
+                vertical_bore(x,stop_z,1.5,seat-6.5,seat-3.9))
+            hardware['vis-fermeture-'+name]=union(vertical_bore(x,z,2.75,floor+.2,floor+3.2),
+                                                  vertical_bore(x,z,1.5,floor+3.2,floor+15.2))
+            hardware['ecrou-fermeture-'+name]=hex_prism(V(x,floor+12,z),V(0,1,0),5.5,2.4,across=V(0,0,1)).cut(
+                vertical_bore(x,z,1.5,floor+11.9,floor+14.5))
+            tools['tournevis-'+name]=vertical_bore(x,z,2.9,floor-28,floor+.19)
+
+    # The existing plate ledges become solid seats. The lid posts locate the
+    # plate on two round pins and hold it down when the enclosure is closed.
+    for x in (-53,53):
+        for z in (-106.7,-72.3):
+            bounds=sorted((48.5*(1 if x>0 else -1),63*(1 if x>0 else -1)))
+            shell=union(shell,box(*bounds,-4,4.42,z-3.7,z+3.7))
+            lid=union(lid,vertical_bore(x,z,3.3,19.8,22))
+            if (x<0)==(z<-90):
+                shell=union(shell,vertical_bore(x,z,1.48,4.40,8.5))
+
+    # Rear keepers pass the switch plate and its ledge when the lid is lifted.
+    for sign in (-1,1):
+        lo,hi=sorted((sign*53.9,sign*62.5))
+        passage=box(lo,hi,-4.1,16,-116.95,-105.76)
+        shell=shell.cut(passage)
+        plate=plate.cut(passage)
+    # Round the old square recesses at their original bearing depths.
+    floor=-42.58416753246753
+    for x in (-47.6,-24.4):
+        for z in (REAR+5.8,REAR+52.8):
+            shell=shell.cut(vertical_bore(x,z,5,floor-1,floor+3.2))
+    for z in (-84.5,-71.5):
+        shell=shell.cut(vertical_bore(54.2,z,3.8,floor-1,floor+1.8))
+    parts={'bas':shell.removeSplitter(),'capot':lid.removeSplitter(),'platine':plate.removeSplitter(),
+           'touche-lumiere':light,'touche-stop':stop,'touche-snooze':snooze}
+    parts.update(covers)
+    for name,shape in parts.items():
+        assert shape.isValid() and len(shape.Solids)==1,name
+    for (a,p),(b,q) in combinations((parts|hardware).items(),2):
+        assert_clear(a+'/'+b,p,q)
+    for name,tool in tools.items():
+        for part,shape in parts.items():
+            assert_clear(name+'/'+part,tool,shape)
+    for height in (0,1,4,12,25):
+        for name,shape in (parts|hardware).items():
+            if name=='capot' or name.startswith(('coiffe-','vis-butee-','ecrou-butee-','ecrou-fermeture-')):
+                assert_clear('ouverture '+name,shifted(shape,height),shell)
+    for key in (light,stop,snooze):
+        for travel in (0,1.6,3.2):
+            for part in [lid,plate,*hardware.values()]:
+                assert_clear('course touche',shifted(key,-travel),part)
+    screen=Part.read(str(ROOT/'case/WeAct-EpaperModule-3.7 Board 3D.step'))
+    screen.rotate(V(),V(1,0,0),150)
+    s=3**.5/2
+    screen.translate(V(-266.839,s*177.362-.5*4.7,-.5*177.362-s*4.7))
+    for name,shape in hardware.items():
+        assert_clear(name+'/ecran',shape,screen)
+    for height in (0,2,6,15,30,55,70):
+        moving=shifted(lid,height)
+        assert_clear('levee/platine',moving,plate)
+        assert_clear('levee/bas',moving,shell)
+    doc=App.newDocument('BoitierDessous')
+    def features(shapes):
+        objects=[]
+        for name,shape in shapes.items():
+            obj=doc.addObject('Part::Feature','Piece')
+            obj.Label=name
+            obj.Shape=shape
+            objects.append(obj)
+        return objects
+    printed=features(parts)
+    reference=features(hardware)
+    display=features({'ecran-WeAct':screen})
+    doc.recompute()
+    Part.export(printed+reference+display,str(OUT/'boitier-complet.step'))
+    assert len(Part.read(str(OUT/'boitier-complet.step')).Solids)==len(printed+reference)+len(screen.Solids)
+    # Make a slicer-ready archive and retain meshes in assembly coordinates for review.
+    stls=OUT/'stl'
+    stls.mkdir(exist_ok=True)
+    with zipfile.ZipFile(OUT/'boitier-stl.zip','w',zipfile.ZIP_DEFLATED) as archive:
+        for name,shape in parts.items():
+            mesh_export(name,shape,name.startswith('touche'))
+            archive.write(stls/(name+'.stl'),name+'.stl')
+    visual=OUT/'visual'
+    visual.mkdir(exist_ok=True)
+    for obj in printed+reference+display:
+        MeshPart.meshFromShape(Shape=obj.Shape,LinearDeflection=.035,AngularDeflection=.15).write(str(visual/(obj.Label+'.stl')))
+    print('Boitier complet exporte',flush=True)
+
+
+if __name__=='__main__':build()

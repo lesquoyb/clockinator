@@ -1,5 +1,16 @@
 # v3 exports
 
+## Boîtier actuel avec écrous dans les baguettes
+
+Le dossier [boitier-ecrous-baguettes](boitier-ecrous-baguettes/) contient la version à flancs fermés et quatre vis de fermeture par dessous.
+
+- [Assemblage Fusion nommé](boitier-ecrous-baguettes/Clockinator%20-%20assemblage%20nomme.f3d) pour retrouver le capot, les commandes, les quatre fixations et l’écran dans l’arborescence.
+- [Assemblage STEP](boitier-ecrous-baguettes/boitier-complet.step) pour les autres logiciels de CAO.
+- [Archive des dix STL](boitier-ecrous-baguettes/boitier-stl.zip) pour le tranchage.
+- [Vue du boîtier et du capot](boitier-ecrous-baguettes/montage.png).
+
+Le [générateur FreeCAD](../fusion-work/build_sealed_rods.py) reconstruit le STEP et les STL à partir des modèles V3, des boutons v2 et du fichier fournisseur local `case/WeAct-EpaperModule-3.7 Board 3D.step`. L’archive F3D conserve le classement réalisé dans Fusion.
+
 ## ESP32 raised for M3 x 30 screws
 
 The four ESP32 support tops are raised 2 mm, from Y = -18.15 mm to
