@@ -69,6 +69,18 @@ def vertical_bore(x, z, radius, lo, hi):
     return cylinder(radius,V(x,lo,z),V(x,hi,z))
 
 
+def close_old_lid_bore(lid, x, z):
+    # Extend an intact section of the neighbouring roof across the original
+    # counterbore, following both the plane and its tangent front fillet.
+    plane = Part.makePlane(12, 12, V(59,18,z-6), V(1,0,0), V(0,1,0))
+    section = lid.common(plane)
+    assert section.Faces
+    roof = section.extrude(V(-120,0,0))
+    plug = vertical_bore(x,z,3.35,19.8,25).common(roof)
+    assert plug.Volume > 60
+    return union(lid,plug)
+
+
 def build():
     OUT.mkdir(exist_ok=True)
     shell = Part.read(str(SOURCE/'clockinator-v3-parts.step')).Solids[0]
@@ -89,12 +101,17 @@ def build():
             post=rib_box(54.15,56.35,floor+8,top,z-half,z+half)
             post=union(post,rib_box(54.15,62.1,floor+21.0,top,z-half,z-half+2))
             foot=rib_box(54.15,62.25,floor+8,floor+12,z-half,z+half)
-            support=rib_box(54.8,64.1,floor+1.8,floor+8,z-half,z+half)
-            # Intersect the bottom pad with the base's rounded floor silhouette.
-            support=support.cut(box(-100,100,-100,floor+2.4,z-half-1,z+half+1))
-            # Carry the pedestal down to the flat interior floor.
-            pedestal=rib_box(54.8,62.25,floor+.9,floor+3,z-half,z+half)
-            support=union(support,pedestal)
+            # A continuous pad under both fasteners. Its top sits 0.25 mm
+            # below the lowest point of the keeper nut and screw.
+            bearing_y=floor+5.35
+            support=rib_box(53.7,62.45,floor+2.1,bearing_y,z-3.8,z+7.7)
+            uprights=[edge for edge in support.Edges if edge.BoundBox.YLength>3]
+            support=support.makeFillet(1.5,uprights)
+            # Flat lands on the lid foot bear on the pad around the primary
+            # screw. The secondary nut hangs clear above the same flat pad.
+            foot=union(foot,rib_box(54.15,62.25,bearing_y,floor+8.1,z-3.5,z-1.95),
+                       rib_box(54.15,56.15,bearing_y,floor+8.1,z-3.5,z+1.45),
+                       rib_box(60.25,62.25,bearing_y,floor+8.1,z-3.5,z+1.45))
             shaft=vertical_bore(x,z,1.75,floor-1,floor+13)
             head=vertical_bore(x,z,3.2,floor-1,floor+3.2)
             # The rear lower edge has an exterior fillet; keep the added
@@ -111,14 +128,17 @@ def build():
             post=post.cut(vertical_bore(x,stop_z,3,seat+5.6,seat+9))
             lid=union(lid,post,foot).cut(shaft)
             shell=union(shell,support).cut(shaft).cut(head)
-            # The second nut hangs below the foot in a blind pedestal relief.
-            shell=shell.cut(vertical_bore(x,stop_z,3.55,floor+4.4,floor+8.01))
-            outer=rib_box(54.15,62.4,seat,seat+5.6,z-3.7,stop_z+3.3)
+            # Enforce an uninterrupted bearing surface around the secondary
+            # screw and a full annulus around the through-hole on each pad.
+            secondary_land=vertical_bore(x,stop_z,3.30,bearing_y-.4,bearing_y).cut(shaft)
+            ring=vertical_bore(x,z,3.05,bearing_y-.4,bearing_y).cut(shaft)
+            for land in (secondary_land,ring):
+                assert land.cut(shell).Volume < .001, name
+            # One planar parting face next to the rib with 0.2 mm sliding
+            # clearance. A cut with the rib itself produced a 0.04 mm crescent.
+            outer=rib_box(56.55,62.3,seat,seat+5.6,z-3.7,stop_z+3.3)
             # Keep a solid roof above the screw tip. Open round cavity faces the foot.
             cover=outer.cut(vertical_bore(x,z,3.34,seat-.1,seat+3.6)).cut(stop_hole)
-            cover=cover.cut(post)
-            # Clearance from the inside wall with the cap lowered.
-            cover=cover.cut(rib_box(62.3,70,seat-.1,seat+6,z-4,stop_z+4))
             covers['coiffe-'+name]=cover.removeSplitter()
             hardware['vis-butee-'+name]=union(vertical_bore(x,stop_z,1.5,seat-6.4,seat+5.6),
                                                  vertical_bore(x,stop_z,2.75,seat+5.6,seat+8.6))
@@ -136,16 +156,18 @@ def build():
         for z in (-106.7,-72.3):
             bounds=sorted((48.5*(1 if x>0 else -1),63*(1 if x>0 else -1)))
             shell=union(shell,box(*bounds,-4,4.42,z-3.7,z+3.7))
-            lid=union(lid,vertical_bore(x,z,3.3,19.8,22))
+            lid=close_old_lid_bore(lid,x,z)
             if (x<0)==(z<-90):
                 shell=union(shell,vertical_bore(x,z,1.48,4.40,8.5))
 
     # Rear keepers pass the switch plate and its ledge when the lid is lifted.
     for sign in (-1,1):
         lo,hi=sorted((sign*53.9,sign*62.5))
-        passage=box(lo,hi,-4.1,16,-116.95,-105.76)
-        shell=shell.cut(passage)
-        plate=plate.cut(passage)
+        plate=plate.cut(box(lo,hi,-4.1,16,-116.95,-105.76))
+        # Trim only the interior ledge, up to its root. Stopping 0.1 mm
+        # short of the wall left a sheet along the previous notch.
+        ledge_lo,ledge_hi=sorted((sign*53.9,sign*62.6))
+        shell=shell.cut(box(ledge_lo,ledge_hi,-4.001,4.421,-110.401,-105.76))
     # Round the old square recesses at their original bearing depths.
     floor=-42.58416753246753
     for x in (-47.6,-24.4):
