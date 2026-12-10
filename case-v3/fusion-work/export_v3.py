@@ -100,9 +100,11 @@ def build():
     OUT.mkdir(exist_ok=True)
     shell = Part.read(str(SOURCE/'shell-blank.step')).Solids[0]
     light,stop,snooze,plate,lid = Part.read(str(SOURCE/'button-and-lid-blanks.step')).Solids
+    original_lid = lid.copy()
     hardware = {}
     tools = {}
     covers = {}
+    keeper_checks = []
     floor = -42.58416753246753
     # A rib hanging from each corner of the lid ends in a flat nut seat.
     # Load the nut from inside the detached lid before fitting the keeper.
@@ -138,9 +140,20 @@ def build():
             region=rib_box(54.15,62.45,seat-4,seat,z-3.6,stop_z+3.4)
             foot=union(foot,region)
             stop_hole=vertical_bore(x,stop_z,1.59,seat-8,seat+8)
-            foot=foot.cut(stop_hole)
-            post=post.cut(vertical_bore(x,z,3.38,seat,seat+5.7))
-            post=post.cut(vertical_bore(x,stop_z,3,seat+5.6,seat+9))
+            # Fit the keeper screw from the open side of the detached lid.
+            # Recess its head above the contact plane with the lower shell.
+            head_seat = seat - 3.25
+            keeper_head_bore = vertical_bore(x,stop_z,3.15,bearing_y-1,head_seat)
+            nut_base = seat + 5.6
+            wrench_slot = rib_box(54.85,70,nut_base-.15,head_seat+12+.3,stop_z-4.65,stop_z+4.65)
+            for relief in (keeper_head_bore, wrench_slot):
+                assert_clear('stock lid skin/'+name,original_lid,relief)
+            foot=foot.cut(stop_hole).cut(keeper_head_bore)
+            post=post.cut(vertical_bore(x,z,3.38,seat,seat+5.7)).cut(wrench_slot)
+            if end == 'rear':
+                pin_path = rib_box(53.45,54.85,bearing_y-.1,seat+.2,-108.40,-105.32)
+                assert_clear('stock lid skin/rear pin '+name,original_lid,pin_path)
+                foot=foot.cut(pin_path)
             lid=union(lid,post,foot).cut(shaft)
             shell=union(shell,support).cut(shaft).cut(head)
             # Enforce an uninterrupted bearing surface around the secondary
@@ -155,15 +168,31 @@ def build():
             # Keep a solid roof above the screw tip. Open round cavity faces the foot.
             cover=outer.cut(vertical_bore(x,z,3.34,seat-.1,seat+3.6)).cut(stop_hole)
             covers['keeper-'+name]=cover.removeSplitter()
-            hardware['keeper-screw-'+name]=union(vertical_bore(x,stop_z,1.5,seat-6.4,seat+5.6),
-                                                 vertical_bore(x,stop_z,2.75,seat+5.6,seat+8.6))
-            hardware['keeper-nut-'+name]=hex_prism(V(x,seat-6.4,stop_z),V(0,1,0),5.5,2.4,across=V(0,0,1)).cut(
-                vertical_bore(x,stop_z,1.5,seat-6.5,seat-3.9))
+            keeper_screw = union(vertical_bore(x,stop_z,1.5,head_seat,head_seat+12),
+                                 vertical_bore(x,stop_z,2.75,head_seat-3,head_seat))
+            keeper_nut = hex_prism(V(x,nut_base,stop_z),V(0,1,0),5.5,2.4,across=V(0,0,1)).cut(
+                vertical_bore(x,stop_z,1.5,nut_base-.1,nut_base+2.5))
+            hardware['keeper-screw-'+name]=keeper_screw
+            hardware['keeper-nut-'+name]=keeper_nut
+            shaft_path = vertical_bore(x,stop_z,1.50,head_seat-20,head_seat+12)
+            head_path = vertical_bore(x,stop_z,2.75,head_seat-20,head_seat)
+            driver_path = vertical_bore(x,stop_z,2.5,head_seat-60,head_seat-3)
+            wrench_path = union(
+                rib_box(55,85,nut_base+.1,nut_base+2.1,stop_z-4.50,stop_z-2.77),
+                rib_box(55,85,nut_base+.1,nut_base+2.1,stop_z+2.77,stop_z+4.50),
+                rib_box(62,85,nut_base+.1,nut_base+2.1,stop_z-2.77,stop_z+2.77),
+            )
+            keeper_checks.append((name, sign, cover, keeper_nut,
+                                  (shaft_path, head_path, driver_path, wrench_path)))
             hardware['closure-screw-'+name]=union(vertical_bore(x,z,2.75,floor+.2,floor+3.2),
                                                   vertical_bore(x,z,1.5,floor+3.2,floor+15.2))
             hardware['closure-nut-'+name]=hex_prism(V(x,floor+12,z),V(0,1,0),5.5,2.4,across=V(0,0,1)).cut(
                 vertical_bore(x,z,1.5,floor+11.9,floor+14.5))
             tools['screwdriver-'+name]=vertical_bore(x,z,2.9,floor-28,floor+.19)
+
+    # Clear the two lower snooze-guide corners along the drop-on assembly path.
+    for z0,z1 in ((-103.05,-102.42),(-76.60,-75.95)):
+        lid=lid.cut(box(51.45,53.55,8.7,9.3,z0,z1))
 
     # Keep the original diagonal as locators. The other diagonal has extra
     # clearance so printed hole spacing can vary. Taper all four tips.
@@ -225,27 +254,54 @@ def build():
         assert_clear('pose de la platine',shifted(plate,lift),shell)
     for (a,p),(b,q) in combinations((parts|hardware).items(),2):
         assert_clear(a+'/'+b,p,q)
+    for name,sign,cover,nut,access in keeper_checks:
+        closure_nut = hardware['closure-nut-'+name]
+        checked_parts = (parts['lid'],cover,closure_nut)
+        for label,path in zip(('shaft','head','driver','wrench'),access):
+            for part in checked_parts:
+                assert_clear(name+'/'+label+' path',path,part)
+        # Slide all three loose pieces from the side before introducing the screw.
+        for shift in range(0,61):
+            for label,obj,obstacles in (
+                ('closure nut',closure_nut,(parts['lid'],)),
+                ('keeper',cover,(parts['lid'],closure_nut)),
+                ('keeper nut',nut,(parts['lid'],cover,closure_nut)),
+            ):
+                moving = obj.copy()
+                moving.translate(V(sign*shift/4,0,0))
+                for part in obstacles:
+                    assert_clear(name+'/'+label+' insertion',moving,part)
+    print('Keeper assembly paths checked',flush=True)
     for name,tool in tools.items():
         for part,shape in parts.items():
             assert_clear(name+'/'+part,tool,shape)
-    for height in (0,1,4,12,25):
-        for name,shape in (parts|hardware).items():
-            if name=='lid' or name.startswith(('keeper-','keeper-screw-','keeper-nut-','closure-nut-')):
-                assert_clear('ouverture '+name,shifted(shape,height),shell)
     for key in (light,stop,snooze):
-        for travel in (0,1.6,3.2):
+        for step in range(17):
             for part in [lid,plate,*hardware.values()]:
-                assert_clear('course touche',shifted(key,-travel),part)
+                assert_clear('key travel',shifted(key,-step/5),part)
     screen=Part.read(str(ROOT/'case/WeAct-EpaperModule-3.7 Board 3D.step'))
     screen.rotate(V(),V(1,0,0),150)
     s=3**.5/2
     screen.translate(V(-266.839,s*177.362-.5*4.7,-.5*177.362-s*4.7))
     for name,shape in hardware.items():
         assert_clear(name+'/ecran',shape,screen)
-    for height in (0,2,6,15,30,55,70):
-        moving=shifted(lid,height)
-        assert_clear('levee/platine',moving,plate)
-        assert_clear('levee/bas',moving,shell)
+    cap = Part.makeCompound([parts['lid'], *covers.values(), *[
+        shape for name,shape in hardware.items() if not name.startswith('closure-screw-')
+    ]])
+    obstacles = {'shell':shell, 'switch plate':plate, 'screen':screen,
+                 'keys':Part.makeCompound([light,stop,snooze])}
+    for step in range(161):
+        lift = step / 2
+        moving = shifted(cap,lift)
+        for name,shape in obstacles.items():
+            assert_clear(f'cap descent at {lift} mm / {name}',moving,shape)
+    for name,screw in hardware.items():
+        if name.startswith('closure-screw-'):
+            for step in range(61):
+                moving = shifted(screw,-step/4)
+                for obstacle in (cap,shell):
+                    assert_clear(f'underside insertion / {name}',moving,obstacle)
+    print('Vertical cap assembly and underside screws checked', flush=True)
     doc=App.newDocument('ClockinatorV3')
     def features(shapes):
         objects=[]

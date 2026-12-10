@@ -58,7 +58,7 @@ enclosure or needed for the current light control.
 3. With power disconnected, fit the ESP32, amplifier and speaker to their supports. Fit the board nuts from below. Screw lengths are model estimates; check engagement and clearance against the boards.
 4. Wire the display, amplifier, switches and LED from the tables above and the module manufacturers' pinouts. Keep wires clear of the switch travel, screw columns and lid posts. The plate no longer has cable notches; route wires through the remaining enclosure volume.
 5. Slide the display into its guides, prepare the switch plate and keys, and check that every key moves freely. The lid retains the display from above.
-6. With the lid upside down, place each closure nut on its mounting post. Fit the matching nut keeper with its M3 x 12 keeper screw and nut.
+6. Turn the detached lid over. Slide each closure nut and its keeper in from the side. Insert the M3 x 12 keeper screw from the open face of the lid, with the head recessed in the foot. Hold the keeper nut from the side with slim pliers or a slim 5.5 mm open-ended wrench and tighten the screw.
 7. Position the switch plate on its four pins and lower the lid. Fit the four M3 x 12 closure screws from below and check key travel.
 8. Power the device, [pair the Android app](android.md), create a test routine and verify sound, Stop and Snooze. Check reconnect and power-cycle behaviour before relying on the clock for a morning alarm.
 

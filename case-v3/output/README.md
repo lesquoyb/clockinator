@@ -1,12 +1,12 @@
 # Clockinator V3 enclosure
 
-Open [the Fusion assembly](clockinator-v3-assembly.f3d) to inspect the enclosure, controls, display and four lid fasteners in the component browser. [Preview](../renders/front-right.png) · [Switch plate supports](../renders/switch-plate-supports.png).
+The [assembly STEP](clockinator-v3-assembly.step) contains the current assembly. The existing Fusion archive predates this lid correction.
 
 - [Assembly STEP](clockinator-v3-assembly.step) includes the display and closure hardware.
 - [Printable parts STEP](clockinator-v3-parts.step) contains the ten printed solids.
 - [Print files](clockinator-v3-print-files.zip) contains all ten STL files in millimetres. Each STL is also available individually in this directory.
 
-The lower shell has four locating pins and four curved supports under the switch plate. Each corner of the lid has a removable nut keeper. Four M3 screws close the enclosure from below. See the [bill of materials](../BOM.md) and [assembly guide](../../docs/build-guide.md).
+The lower shell has four locating pins and four curved supports under the switch plate. With the lid detached, slide each closure nut and its keeper in from the side. Insert the keeper screw from the open underside of the lid and hold its nut with slim pliers or a slim 5.5 mm open-ended wrench. Four M3 screws close the enclosure from below. See the [bill of materials](../BOM.md) and [assembly guide](../../docs/build-guide.md).
 
 ## Regenerate the exports
 
