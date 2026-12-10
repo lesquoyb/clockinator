@@ -45,6 +45,7 @@ import java.util.Locale
  * The BEDTIME slot additionally has an "enabled" toggle that collapses
  * the whole section when off (and merges it into lock_phone conceptually).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlarmDialog(
     initialAlarm: AlarmItem? = null,
@@ -167,52 +168,8 @@ fun AlarmDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
 
-                // ── Alarm name ────────────────────────────────────────
-                OutlinedTextField(
-                    value = title, onValueChange = { title = it },
-                    label = { Text("Routine name") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-
-                SectionLabel("Focus")
                 SlotSection(
-                    title = "Focus start",
-                    subtitle = "Phone focus mode and smart clock",
-                    hour = lpHour,
-                    minute = lpMin,
-                    ringOnPhone = true,
-                    ringOnDevice = lpDevice,
-                    enabled = true,
-                    showEnabledToggle = false,
-                    phoneRequired = true,
-                    onTimeChange = { h, m -> lpHour = h; lpMin = m },
-                    onPhoneChange = {},
-                    onDeviceChange = { lpDevice = it },
-                    onEnabledChange = {}
-                )
-                HorizontalDivider()
-                SlotSection(
-                    title = "Bedtime",
-                    subtitle = "Optional, but at least one sound output is required",
-                    hour = btHour,
-                    minute = btMin,
-                    ringOnPhone = btPhone,
-                    ringOnDevice = btDevice,
-                    enabled = btEnabled,
-                    showEnabledToggle = true,
-                    requireOneOutput = true,
-                    onTimeChange = { h, m -> btHour = h; btMin = m },
-                    onPhoneChange = { btPhone = it },
-                    onDeviceChange = { btDevice = it },
-                    onEnabledChange = {
-                        btEnabled = it
-                        if (it && !btPhone && !btDevice) btPhone = true
-                    }
-                )
-
-                SectionLabel("Wake-up")
-                SlotSection(
-                    title = "Wake-up time",
+                    title = "Wake-up",
                     subtitle = "The alarm clock always sounds",
                     hour = wuHour,
                     minute = wuMin,
@@ -221,15 +178,17 @@ fun AlarmDialog(
                     enabled = true,
                     showEnabledToggle = false,
                     deviceRequired = true,
+                    lightAction = wuLight,
+                    onLightChange = { wuLight = it },
                     onTimeChange = { h, m -> wuHour = h; wuMin = m },
                     onPhoneChange = { wuPhone = it },
                     onDeviceChange = {},
                     onEnabledChange = {}
                 )
 
-                SectionLabel("Repeats")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("daily", "weekly", "once", "interval")) { mode ->
+                SectionLabel("Repeat wake-up")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("daily", "weekly", "once", "interval").forEach { mode ->
                         FilterChip(
                             selected = recMode == mode,
                             onClick = { recMode = mode },
@@ -237,7 +196,7 @@ fun AlarmDialog(
                                 "daily" -> "Daily"
                                 "weekly" -> "Weekly"
                                 "once" -> "One date"
-                                else -> "Every N days"
+                                else -> "Interval"
                             }) }
                         )
                     }
@@ -249,12 +208,16 @@ fun AlarmDialog(
                         android.app.DatePickerDialog(context, { _, y, m, d ->
                             onceDay = java.time.LocalDate.of(y, m + 1, d).toEpochDay()
                         }, date.year, date.monthValue - 1, date.dayOfMonth).show()
-                    }) { Text("Wake-up date: ${java.time.LocalDate.ofEpochDay(onceDay)}") }
+                    }) { val date = java.time.LocalDate.ofEpochDay(onceDay)
+                        val formatter = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+                        Text("Wake-up date · ${date.format(formatter)}") }
                     Text("Evening events later than the wake-up time take place the day before.", style = MaterialTheme.typography.bodySmall)
                 }
                 if (recMode == "weekly") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(listOf("M", "Tu", "W", "Th", "F", "Sa", "Su").mapIndexed { index, label -> index + 1 to label }) { (day, label) ->
+                    FlowRow(maxItemsInEachRow = 4, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        java.time.DayOfWeek.values().forEach { weekday ->
+                            val day = weekday.value
+                            val label = weekday.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault())
                             FilterChip(
                                 selected = day in selectedDays,
                                 onClick = {
@@ -276,10 +239,51 @@ fun AlarmDialog(
                     )
                 }
 
-                SectionLabel("Automatic light")
-                LightActionChoice("Focus", lpLight) { lpLight = it }
-                if (btEnabled) LightActionChoice("Bedtime", btLight) { btLight = it }
-                LightActionChoice("Wake-up", wuLight) { wuLight = it }
+                OutlinedTextField(
+                    value = title, onValueChange = { title = it },
+                    label = { Text("Routine name") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+
+                SectionLabel("Evening events")
+                SlotSection(
+                    title = "Focus",
+                    subtitle = "Starts Focus on your phone",
+                    hour = lpHour,
+                    minute = lpMin,
+                    ringOnPhone = true,
+                    ringOnDevice = lpDevice,
+                    enabled = true,
+                    showEnabledToggle = false,
+                    phoneRequired = true,
+                    lightAction = lpLight,
+                    onLightChange = { lpLight = it },
+                    onTimeChange = { h, m -> lpHour = h; lpMin = m },
+                    onPhoneChange = {},
+                    onDeviceChange = { lpDevice = it },
+                    onEnabledChange = {}
+                )
+                HorizontalDivider()
+                SlotSection(
+                    title = "Bedtime",
+                    subtitle = "Choose where the bedtime sound plays",
+                    hour = btHour,
+                    minute = btMin,
+                    ringOnPhone = btPhone,
+                    ringOnDevice = btDevice,
+                    enabled = btEnabled,
+                    showEnabledToggle = true,
+                    requireOneOutput = true,
+                    lightAction = btLight,
+                    onLightChange = { btLight = it },
+                    onTimeChange = { h, m -> btHour = h; btMin = m },
+                    onPhoneChange = { btPhone = it },
+                    onDeviceChange = { btDevice = it },
+                    onEnabledChange = {
+                        btEnabled = it
+                        if (it && !btPhone && !btDevice) btPhone = true
+                    }
+                )
 
                 Surface(
                     onClick = { showNightOptions = !showNightOptions },
@@ -422,6 +426,8 @@ private fun SlotSection(
     phoneRequired: Boolean = false,
     deviceRequired: Boolean = false,
     requireOneOutput: Boolean = false,
+    lightAction: Int,
+    onLightChange: (Int) -> Unit,
     onTimeChange: (hour: Int, minute: Int) -> Unit,
     onPhoneChange: (Boolean) -> Unit,
     onDeviceChange: (Boolean) -> Unit,
@@ -429,7 +435,7 @@ private fun SlotSection(
 ) {
     val context = LocalContext.current
     var showOutputs by rememberSaveable(title) { mutableStateOf(false) }
-    Card(shape = RoundedCornerShape(24.dp),
+    Card(shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -446,16 +452,20 @@ private fun SlotSection(
                     TimePickerDialog(context, { _, h, m -> onTimeChange(h, m) },
                         hour, minute, DateFormat.is24HourFormat(context)).show()
                 }) {
-                    Text(String.format(Locale.getDefault(), "%02d:%02d", hour, minute),
+                    Text(formatRoutineTime(hour, minute),
                         fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(12.dp))
                     Icon(Icons.Default.AccessTime, contentDescription = "Change $title time")
                 }
                 TextButton(onClick = { showOutputs = !showOutputs }) {
-                    Text(listOfNotNull("Phone".takeIf { ringOnPhone }, "Clock".takeIf { ringOnDevice }).joinToString(" + "))
+                    Text("Sound & lamp")
                     Spacer(Modifier.width(8.dp))
                     Icon(if (showOutputs) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (showOutputs) "Hide sound outputs" else "Change sound outputs")
+                        contentDescription = if (showOutputs) "Collapse" else "Expand")
+                }
+                if (!showOutputs && lightAction in 0..1) {
+                    Text(if (lightAction == 1) "Lamp turns on" else "Lamp turns off",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 AnimatedVisibility(showOutputs) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -470,6 +480,7 @@ private fun SlotSection(
                             SoundOutputControl(Modifier.fillMaxWidth(), "Phone", ringOnPhone, phoneRequired, onPhoneChange)
                             SoundOutputControl(Modifier.fillMaxWidth(), "Clock", ringOnDevice, deviceRequired, onDeviceChange)
                         }
+                        LightActionChoice("Lamp at this event", lightAction, onLightChange)
                     }
                 }
             }
@@ -514,13 +525,14 @@ private fun SoundOutputControl(
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Text(text, style = MaterialTheme.typography.titleMedium)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LightActionChoice(label: String, action: Int, onChange: (Int) -> Unit) {
     Text(label, style = MaterialTheme.typography.labelLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(-1 to "Unchanged", 1 to "On", 0 to "Off").forEach { (value, text) ->
             FilterChip(selected = action == value, onClick = { onChange(value) }, label = { Text(text) })
         }

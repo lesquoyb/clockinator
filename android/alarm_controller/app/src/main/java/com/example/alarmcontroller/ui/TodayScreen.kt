@@ -4,14 +4,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.alarmcontroller.alarm.AlarmItem
 import com.example.alarmcontroller.alarm.RingtoneType
 import kotlinx.coroutines.delay
@@ -26,91 +29,167 @@ fun RingtoneType.displayLabel(): String = when (this) {
 }
 
 @Composable
-fun TodayScreen(alarms: List<AlarmItem>, connected: Boolean, pendingSync: Boolean,
-    onCreate: () -> Unit, onOpenClock: () -> Unit, onEdit: (AlarmItem) -> Unit,
-    onSkip: (UpcomingEvent) -> Unit, lightOn: Boolean? = null, onLightChange: (Boolean) -> Unit = {}) {
+internal fun formatRoutineTime(hour: Int, minute: Int): String {
+    val formatter = android.text.format.DateFormat.getTimeFormat(LocalContext.current)
+    // A routine time has no date or offset. Format its wall-clock fields as-is.
+    formatter.timeZone = java.util.TimeZone.getTimeZone("UTC")
+    return formatter.format(Date((hour * 60L + minute) * 60_000L))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TodayScreen(
+    alarms: List<AlarmItem>,
+    connected: Boolean,
+    pendingSync: Boolean,
+    onCreate: () -> Unit,
+    onOpenClock: () -> Unit,
+    onOpenRoutines: () -> Unit,
+    onEdit: (AlarmItem) -> Unit,
+    onSkip: (UpcomingEvent) -> Unit,
+    lightOn: Boolean? = null,
+    onLightChange: (Boolean) -> Unit = {}
+) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
-    val events = upcomingEvents(alarms, now)
-    val context = LocalContext.current
-    val timeFormat = android.text.format.DateFormat.getTimeFormat(context)
-    val dateFormat = SimpleDateFormat("EEE d MMM", Locale.getDefault())
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Lamp", style = MaterialTheme.typography.titleMedium)
-                    Text(when { !connected -> "Connect the clock to control the lamp"
-                        lightOn == null -> "Waiting for clock state"
-                        lightOn -> "On" else -> "Off" }, style = MaterialTheme.typography.bodyMedium)
-                }
-                Switch(checked = lightOn == true, onCheckedChange = onLightChange,
-                    enabled = connected && lightOn != null,
-                    modifier = Modifier.semantics { contentDescription = "Clock lamp" })
-            }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(30_000)
         }
-        if (events.isEmpty()) {
+    }
+    val events = remember(alarms, now) { upcomingEvents(alarms, now) }
+    val timeFormat = android.text.format.DateFormat.getTimeFormat(LocalContext.current)
+    val locale = Locale.getDefault()
+    val dateFormat = SimpleDateFormat(
+        android.text.format.DateFormat.getBestDateTimePattern(locale, "EEE MMM d"),
+        locale
+    )
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
             item {
-                Card(shape = RoundedCornerShape(24.dp)) {
-                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("No upcoming routine", style = MaterialTheme.typography.headlineSmall)
-                        Text(if (alarms.isEmpty()) "Create a routine to set your Focus, Bedtime and Wake-up times."
-                            else "No future events. Check the dates or enable a routine in Routines.")
-                        Button(onClick = onCreate) { Text("Create a routine") }
-                    }
-                }
-            }
-        } else {
-            val next = events.first()
-            item {
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(24.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Next routine event", style = MaterialTheme.typography.labelLarge)
-                        Text(next.type.displayLabel(), style = MaterialTheme.typography.titleLarge)
-                        Text(timeFormat.format(Date(next.timeMillis)), fontSize = 52.sp, lineHeight = 60.sp)
-                        Text("${dateFormat.format(Date(next.timeMillis))} · ${next.alarm.title}")
-                        val slot = next.alarm.slot(next.type)
-                        Text(listOfNotNull("Phone".takeIf { slot.ringOnPhone },
-                            "Clock".takeIf { slot.ringOnDevice }).joinToString(" + "),
-                            style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { onEdit(next.alarm) }) { Text("Edit routine") }
-                        // A skip already in effect must be undone from its routine;
-                        // do not offer a misleading second skip for the later cycle.
-                        if (!next.alarm.isDismissed(next.type)) {
-                            TextButton(onClick = { onSkip(next) }) { Text("Skip this ${next.type.displayLabel().lowercase()} once") }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.surfaceContainer,
+                    contentColor = colors.onSurface
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val next = events.firstOrNull()
+                        if (next == null) {
+                            Text("No upcoming events", style = type.headlineSmall)
+                            Text(
+                                if (alarms.isEmpty()) "Choose when to start Focus, wind down and wake up."
+                                else "Review dates and paused routines in Routines.",
+                                style = type.bodyMedium
+                            )
+                            if (alarms.isEmpty()) {
+                                Button(onClick = onCreate) { Text("Create routine") }
+                            } else {
+                                Button(onClick = onOpenRoutines) { Text("Review routines") }
+                            }
+                        } else {
+                            val date = Date(next.timeMillis)
+                            val slot = next.alarm.slot(next.type)
+                            val actions = listOfNotNull(
+                                "Phone".takeIf { slot.ringOnPhone },
+                                "Clock".takeIf { slot.ringOnDevice },
+                                when (slot.lightAction) {
+                                    0 -> "Lamp off"
+                                    1 -> "Lamp on"
+                                    else -> null
+                                }
+                            )
+                            Text("Next scheduled · ${next.type.displayLabel()}", style = type.titleMedium)
+                            Text(
+                                timeFormat.format(date),
+                                style = type.displayMedium.copy(fontFeatureSettings = "tnum")
+                            )
+                            Text("${dateFormat.format(date)} · ${next.alarm.title}", style = type.bodyLarge)
+                            if (actions.isNotEmpty()) {
+                                Text(actions.joinToString(" · "), style = type.bodyMedium, color = colors.onSurfaceVariant)
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { onEdit(next.alarm) }) { Text("Edit routine") }
+                                if (!next.alarm.isDismissed(next.type)) {
+                                    TextButton(onClick = { onSkip(next) }) { Text("Skip once") }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
-        item {
-            OutlinedCard(onClick = onOpenClock, shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                    Text(if (connected) "Clock available" else "Clock disconnected", style = MaterialTheme.typography.titleSmall)
-                    Text(if (pendingSync) "Changes waiting to be sent to the clock"
-                        else "Changes saved on this phone", style = MaterialTheme.typography.bodyMedium)
-                    Text("Manage clock →", color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp))
+            item {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("Clock lamp") },
+                        supportingContent = {
+                            Text(when {
+                                !connected -> "Requires a connection"
+                                lightOn == null -> "Waiting for lamp status"
+                                lightOn -> "On"
+                                else -> "Off"
+                            })
+                        },
+                        leadingContent = { Icon(Icons.Default.Lightbulb, contentDescription = null) },
+                        trailingContent = {
+                            Switch(
+                                checked = lightOn == true,
+                                onCheckedChange = onLightChange,
+                                enabled = connected && lightOn != null,
+                                modifier = Modifier.semantics { contentDescription = "Clock lamp" }
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = colors.background)
+                    )
+                    HorizontalDivider()
+                    Surface(onClick = onOpenClock, color = colors.background) {
+                        ListItem(
+                            headlineContent = { Text(if (connected) "Clock controls" else "Connect clock") },
+                            supportingContent = {
+                                Text(when {
+                                    pendingSync -> "Routine changes waiting to sync"
+                                    connected -> "Connected"
+                                    else -> "Offline"
+                                })
+                            },
+                            trailingContent = {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                            },
+                            colors = ListItemDefaults.colors(containerColor = colors.background)
+                        )
+                    }
                 }
             }
-        }
-        if (events.size > 1) {
-            item { Text("Coming up", style = MaterialTheme.typography.titleMedium) }
-            items(events.drop(1).take(5), key = { "${it.alarm.id}:${it.type}" }) { event ->
-                Surface(onClick = { onEdit(event.alarm) }, shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                        Text("${event.type.displayLabel()} · ${timeFormat.format(Date(event.timeMillis))}",
-                            style = MaterialTheme.typography.titleMedium)
-                        Text("${dateFormat.format(Date(event.timeMillis))} · ${event.alarm.title}",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (events.size > 1) {
+                item {
+                    Text("Coming up", style = type.titleLarge)
+                }
+                items(events.drop(1).take(5), key = { "${it.alarm.id}:${it.type}" }) { event ->
+                    val date = Date(event.timeMillis)
+                    Surface(
+                        onClick = { onEdit(event.alarm) },
+                        color = colors.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        ListItem(
+                            headlineContent = {
+                                Text("${timeFormat.format(date)} · ${event.type.displayLabel()}")
+                            },
+                            supportingContent = {
+                                Text("${dateFormat.format(date)} · ${event.alarm.title}")
+                            },
+                            colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow)
+                        )
                     }
                 }
             }
         }
-        item { Text("Routine schedule. An active snooze may ring sooner.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }

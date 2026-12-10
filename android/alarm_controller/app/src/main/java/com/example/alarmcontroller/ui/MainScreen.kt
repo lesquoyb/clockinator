@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,6 +73,7 @@ fun MainScreen(
     var dismissedWifiError by remember(wifiError) { mutableStateOf(false) }
 
     val isConnected = connectionState is ConnectionState.Connected
+    val clockReachable = isConnected || wifiConnectionState is ConnectionState.Connected
     val connectionLabel = when (connectionState) {
         is ConnectionState.Connected -> "Connected · ${(connectionState as ConnectionState.Connected).deviceName}"
         is ConnectionState.Connecting -> "Connecting"
@@ -81,6 +84,7 @@ fun MainScreen(
         mutableStateOf(if (viewModel.isSetupRequired) "setup_device" else "home")
     }
     var settingsOrigin by rememberSaveable { mutableStateOf("home") }
+    var connectionOrigin by rememberSaveable { mutableStateOf("device") }
     var editorOrigin by rememberSaveable { mutableStateOf("home") }
     var editingAlarmId by rememberSaveable { mutableStateOf<String?>(null) }
     val editingAlarm = alarms.find { it.id == editingAlarmId }
@@ -102,14 +106,22 @@ fun MainScreen(
         editingAlarmId = null
     }
 
-    BackHandler(enabled = currentPage !in listOf("home", "setup_device", "alarm_editor")) {
+    fun openConnection() {
+        connectionOrigin = currentPage
+        currentPage = "connection"
+    }
+
+    fun navigateBack() {
         currentPage = when (currentPage) {
             "setup_alarm" -> "setup_device"
-            "alarm_editor" -> editorOrigin
             "settings" -> settingsOrigin
-            "connection" -> "device"
+            "connection" -> connectionOrigin
             else -> "home"
         }
+    }
+
+    BackHandler(enabled = currentPage !in listOf("home", "setup_device", "alarm_editor")) {
+        navigateBack()
     }
 
     LaunchedEffect(currentPage) {
@@ -138,7 +150,7 @@ fun MainScreen(
             if (currentPage in listOf("home", "routines", "device")) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     listOf(Triple("home", "Today", Icons.Default.Today),
-                        Triple("routines", "Routines", Icons.Default.Bedtime),
+                        Triple("routines", "Routines", Icons.Default.EventRepeat),
                         Triple("device", "Clock", Icons.Default.Alarm)).forEach { (page, label, icon) ->
                         NavigationBarItem(selected = currentPage == page,
                             onClick = { currentPage = page }, icon = { Icon(icon, contentDescription = null) },
@@ -149,9 +161,11 @@ fun MainScreen(
         },
         floatingActionButton = {
             if (currentPage == "routines" && alarms.isNotEmpty()) {
-                FloatingActionButton(onClick = { openAlarmEditor() }) {
-                    Icon(Icons.Default.Add, contentDescription = "Add routine")
-                }
+                ExtendedFloatingActionButton(
+                    onClick = { openAlarmEditor() },
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("New routine") }
+                )
             }
         },
         topBar = {
@@ -164,21 +178,13 @@ fun MainScreen(
                         "routines" -> Text("Routines")
                         "settings" -> Text("Settings")
                         "device" -> Text("Clock")
-                        "connection" -> Text("Connection & diagnostics")
+                        "connection" -> Text(if (clockReachable) "Connection & diagnostics" else "Connect clock")
                         else -> Text(if (editingAlarm == null) "New routine" else "Edit routine")
                     }
                 },
                 navigationIcon = {
                     if (currentPage !in listOf("home", "routines", "device", "setup_device", "alarm_editor")) {
-                        IconButton(onClick = {
-                            currentPage = when (currentPage) {
-                                "setup_alarm" -> "setup_device"
-                                "alarm_editor" -> editorOrigin
-            "settings" -> settingsOrigin
-            "connection" -> "device"
-                                else -> "home"
-                            }
-                        }) {
+                        IconButton(onClick = ::navigateBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
@@ -248,9 +254,15 @@ fun MainScreen(
                 "setup_alarm" -> SetupAlarmScreen(
                     onCreateAlarm = { openAlarmEditor() }
                 )
-                "home" -> TodayScreen(alarms, isConnected || wifiConnectionState is ConnectionState.Connected,
-                    hasPendingSync, { openAlarmEditor() }, { currentPage = "device" },
-                    { openAlarmEditor(it) }, { event ->
+                "home" -> TodayScreen(
+                    alarms = alarms,
+                    connected = clockReachable,
+                    pendingSync = hasPendingSync,
+                    onCreate = { openAlarmEditor() },
+                    onOpenClock = { if (clockReachable) currentPage = "device" else openConnection() },
+                    onOpenRoutines = { currentPage = "routines" },
+                    onEdit = { openAlarmEditor(it) },
+                    onSkip = { event ->
                         viewModel.toggleDismissNext(event.alarm, event.type)
                         scope.launch {
                             if (snackbarState.showSnackbar("${event.type.displayLabel()} skipped once", "Undo") == SnackbarResult.ActionPerformed) {
@@ -259,7 +271,10 @@ fun MainScreen(
                                 }
                             }
                         }
-                    }, lightOn = homeLightOn, onLightChange = viewModel::setClockLight)
+                    },
+                    lightOn = homeLightOn,
+                    onLightChange = viewModel::setClockLight
+                )
                 "routines" -> {
                     AlarmsTab(
                         alarms = alarms,
@@ -279,7 +294,7 @@ fun MainScreen(
                 )
                 "device" -> SettingsTab(viewModel, isConnected,
                     { payload -> (context as? MainActivity)?.beginNfcTagWrite(payload) },
-                    { currentPage = "connection" }, deviceSettings = true)
+                    ::openConnection, deviceSettings = true)
                 "connection" -> DeviceTab(
                     viewModel = viewModel,
                     hasPermissions = hasPermissions,
@@ -404,9 +419,8 @@ fun AlarmsTab(
         ) {
             item {
                 Column(Modifier.padding(bottom = 4.dp)) {
-                    Text("Routines", style = MaterialTheme.typography.headlineSmall)
-                    Text("${alarms.count { it.isEnabled }} active · ${alarms.size} routines",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${alarms.count { it.isEnabled }} of ${alarms.size} active",
+                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             items(alarms, key = { it.id }) { alarm ->
@@ -428,6 +442,7 @@ fun AlarmCard(
     onDismissRoutineOnce: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var showActions by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDisable by remember { mutableStateOf(false) }
     val focusType = com.example.alarmcontroller.alarm.RingtoneType.LOCK_PHONE
@@ -437,8 +452,8 @@ fun AlarmCard(
     Card(
         shape  = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (!alarm.isEnabled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                             else MaterialTheme.colorScheme.surface
+            containerColor = if (alarm.isEnabled) MaterialTheme.colorScheme.surfaceContainer
+                             else MaterialTheme.colorScheme.surfaceContainerLow
         ),
         modifier = Modifier.fillMaxWidth().animateContentSize()
     ) {
@@ -450,20 +465,19 @@ fun AlarmCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(alarm.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-                    Text(if (alarm.isEnabled) "Routine on" else "Routine off",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (alarm.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(alarm.recurrence.summary(), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = alarm.isEnabled,
-                    onCheckedChange = { enabled -> if (enabled) onToggle(true) else confirmDisable = true }
+                    onCheckedChange = { enabled -> if (enabled) onToggle(true) else confirmDisable = true },
+                    modifier = Modifier.semantics { contentDescription = "${alarm.title} routine" }
                 )
             }
-            Text(alarm.recurrence.summary(), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             RoutineEventRow(
                 label = "Focus",
-                time = alarm.lockPhoneFormatted,
+                time = formatRoutineTime(alarm.lockPhone.hour, alarm.lockPhone.minute),
                 phoneOn = true,
                 deviceOn = alarm.lockPhone.ringOnDevice,
                 skipped = alarm.isDismissed(focusType),
@@ -475,7 +489,7 @@ fun AlarmCard(
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 RoutineEventRow(
                     label = "Bedtime",
-                    time = alarm.bedtimeFormatted,
+                    time = formatRoutineTime(alarm.bedtime.hour, alarm.bedtime.minute),
                     phoneOn = alarm.bedtime.ringOnPhone,
                     deviceOn = alarm.bedtime.ringOnDevice,
                     skipped = alarm.isDismissed(bedtimeType),
@@ -487,7 +501,7 @@ fun AlarmCard(
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
             RoutineEventRow(
                 label = "Wake-up",
-                time = alarm.wakeupFormatted,
+                time = formatRoutineTime(alarm.wakeup.hour, alarm.wakeup.minute),
                 phoneOn = alarm.wakeup.ringOnPhone,
                 deviceOn = true,
                 skipped = alarm.isDismissed(wakeupType),
@@ -495,31 +509,37 @@ fun AlarmCard(
                 enabled = alarm.isEnabled,
                 onUndoSkip = { onDismissNext(wakeupType) }
             )
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onEdit, modifier = Modifier.weight(1f)) {
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onEdit) {
                     Icon(Icons.Default.Edit, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Edit")
+                    Text("Edit routine")
                 }
-                if (alarm.isEnabled) {
-                    FilledTonalButton(
-                        onClick = {
-                            if (nextRingtoneType != null) onDismissNext(nextRingtoneType)
-                            else alarm.dismissedRingtones.forEach(onDismissNext)
-                        },
-                        modifier = Modifier.weight(1.4f)
-                    ) {
-                        Icon(if (nextRingtoneType == null) Icons.Default.Replay else Icons.Default.SkipNext,
-                            contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(nextRingtoneType?.let(::skipLabel) ?: "Undo skips")
+                Box {
+                    IconButton(onClick = { showActions = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "Actions for ${alarm.title}")
                     }
-                }
-                IconButton(onClick = { confirmDelete = true }) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete alarm",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                        if (alarm.isEnabled) {
+                            DropdownMenuItem(
+                                text = { Text(nextRingtoneType?.let(::skipLabel) ?: "Undo skips") },
+                                onClick = {
+                                    showActions = false
+                                    if (nextRingtoneType != null) onDismissNext(nextRingtoneType)
+                                    else alarm.dismissedRingtones.forEach(onDismissNext)
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Delete routine", color = MaterialTheme.colorScheme.error) },
+                            onClick = { showActions = false; confirmDelete = true }
+                        )
+                    }
                 }
             }
         }
@@ -697,12 +717,7 @@ fun DeviceTab(
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-        Column(Modifier.padding(top = 16.dp, bottom = 12.dp)) {
-            Text("Device", style = MaterialTheme.typography.headlineSmall)
-            Text("Connect and manage your Clockinator", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
+        Spacer(Modifier.height(12.dp))
         if (!hasPermissions) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                 shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -849,23 +864,18 @@ fun SettingsTab(
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(Modifier.padding(top = 16.dp, bottom = 4.dp)) {
-            Text(if (deviceSettings) "Clock controls" else "App settings", style = MaterialTheme.typography.headlineSmall)
-            Text(if (deviceSettings) "Sound, light and connection" else "Appearance, tags and permissions", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
 
         if (!deviceSettings) SettingsSection(title = "Appearance") {
             com.example.alarmcontroller.ui.theme.AppearanceSettings()
         }
 
         if (deviceSettings) SettingsSection(title = "Alarm clock") {
-            Text(if (canSendToDevice) "Connected and syncing alarms" else "Not connected",
+            Text(if (canSendToDevice) "Connected" else "Offline",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = onOpenDevice) { Text("Manage connection") }
+            TextButton(onClick = onOpenDevice) { Text(if (canSendToDevice) "Manage connection" else "Connect clock") }
         }
 
         if (deviceSettings) {
@@ -879,6 +889,35 @@ fun SettingsTab(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
+        if (deviceSettings) SettingsSection(title = "Clock lamp") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Light")
+                    Text(if (clockLightOn == null && canSendToDevice) "Waiting for clock state…" else "Use the configured RGB color",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = clockLightOn == true,
+                    onCheckedChange = viewModel::setClockLight,
+                    enabled = canSendToDevice && clockLightOn != null)
+            }
+            val presets = listOf(
+                "Warm" to listOf(255, 190, 130), "White" to listOf(255, 255, 255),
+                "Lavender" to listOf(180, 150, 255), "Blue" to listOf(100, 165, 255))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(presets) { (label, rgb) ->
+                    FilterChip(selected = clockLightColor == rgb,
+                        enabled = canSendToDevice && clockLightColor != null,
+                        onClick = { viewModel.setClockLightColor(rgb[0], rgb[1], rgb[2]) },
+                        leadingIcon = {
+                            Box(Modifier.size(18.dp).clip(CircleShape)
+                                .background(Color(rgb[0], rgb[1], rgb[2])))
+                        }, label = { Text(label) })
+                }
+            }
+            LightColorPicker(rgb = clockLightColor, enabled = canSendToDevice && clockLightColor != null,
+                onApply = { r, g, b -> viewModel.setClockLightColor(r, g, b) })
+        }
         if (deviceSettings) SettingsSection(title = "Clock ringtone volume") {
             ClockVolumeControl(volumeLevel, confirmedVolume, canSendToDevice, viewModel::setRingtoneVolume,
                 uploadedRingtones.sorted(), isVolumeTestPlaying,
@@ -1059,35 +1098,6 @@ fun SettingsTab(
         // ── Auto-sync ─────────────────────────────────────────────────
         Text("Clockinator " + com.example.alarmcontroller.BuildConfig.VERSION_NAME,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (deviceSettings) SettingsSection(title = "Clock light") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Light")
-                    Text(if (clockLightOn == null && canSendToDevice) "Waiting for clock state…" else "Use the configured RGB color",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = clockLightOn == true,
-                    onCheckedChange = viewModel::setClockLight,
-                    enabled = canSendToDevice && clockLightOn != null)
-            }
-            val presets = listOf(
-                "Warm" to listOf(255, 190, 130), "White" to listOf(255, 255, 255),
-                "Lavender" to listOf(180, 150, 255), "Blue" to listOf(100, 165, 255))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(presets) { (label, rgb) ->
-                    FilterChip(selected = clockLightColor == rgb,
-                        enabled = canSendToDevice && clockLightColor != null,
-                        onClick = { viewModel.setClockLightColor(rgb[0], rgb[1], rgb[2]) },
-                        leadingIcon = {
-                            Box(Modifier.size(18.dp).clip(CircleShape)
-                                .background(Color(rgb[0], rgb[1], rgb[2])))
-                        }, label = { Text(label) })
-                }
-            }
-            LightColorPicker(rgb = clockLightColor, enabled = canSendToDevice && clockLightColor != null,
-                onApply = { r, g, b -> viewModel.setClockLightColor(r, g, b) })
-        }
         if (deviceSettings) SettingsSection(title = "Clock screen") {
             OutlinedButton(onClick = viewModel::refreshClockDisplay, enabled = canSendToDevice,
                 modifier = Modifier.fillMaxWidth()) {

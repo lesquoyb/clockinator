@@ -2,10 +2,10 @@ package com.example.alarmcontroller.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val BrandPrimary = Color(0xFF5650A4)
-val BrandPrimaryContainer = Color(0xFFECE9FB)
-val BrandSecondary = Color(0xFF626374)
-val BrandTertiary = Color(0xFF8A482C)
+val BrandPrimary = Color(0xFF824120)
+val BrandPrimaryContainer = Color(0xFFF6E4D9)
+val BrandSecondary = Color(0xFF5B5149)
+val BrandTertiary = Color(0xFF48566E)
 
 val StatusConnected = Color(0xFF28734F)
 val StatusConnecting = Color(0xFF9B5B00)
