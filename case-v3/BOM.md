@@ -21,8 +21,8 @@ What to buy and what to print for the smooth enclosure. No prices. Screw lengths
 
 | Qty | Part | Use |
 | ---: | --- | --- |
-| 4 | M3 x 25 screw | Lid + switch plate + shell (one screw per point) |
-| 4 | M3 nut | Under the switch-plate brackets, slid in from the side |
+| 8 | M3 x 12 screw | Four underside closure screws and four keeper screws |
+| 8 | M3 nut | One closure nut and one keeper nut per corner |
 | 4 | ESP32 screws: length pending correction | Current +2 mm supports do NOT accommodate M3 x 30 without protrusion for a 1.6 mm PCB. Maximum flush length is 26.43 mm + actual PCB thickness; further support height adjustment is needed for 30 mm screws |
 | 4 | M3 nut | ESP32: all 4 inserted from underneath |
 | 4 | M3 x 8 screw (provisional) | Speaker: enters from outside the rear wall, through the speaker's plastic tab; recheck length with the standoffs removed |
@@ -30,7 +30,7 @@ What to buy and what to print for the smooth enclosure. No prices. Screw lengths
 | 2 | M2 x 25 screw (candidate; measure PCB/nut) | MAX98357A: maximum flush length is 24.43 mm + actual PCB thickness. With a 1 mm PCB, M2 x 26 protrudes 0.57 mm; M2 x 25 is recessed 0.43 mm. Confirm sufficient nut engagement |
 | 2 | M2 nut | MAX98357A, inserted from underneath; actual thickness must not exceed the 1.8 mm pocket depth |
 
-Total: **12 M3 nuts** (4 switch plate + 4 ESP32 + 4 speaker) and **2 M2 nuts**. Keep a few spare screws and nuts. Use cylindrical (ISO 4762) or pan heads; M3 heads at most 5.5 mm across.
+Total: **16 M3 nuts** (8 lid hardware + 4 ESP32 + 4 speaker) and **2 M2 nuts**. Keep a few spare screws and nuts. Use cylindrical (ISO 4762) or pan heads; M3 heads at most 5.5 mm across.
 
 ESP32 length calculation: the 23.23 mm dimension ends at the inner ceiling of
 the underside nut pocket, not at the enclosure underside. The pocket is another
@@ -62,9 +62,10 @@ amplifier: 1.8 mm). This correction changes documentation only, not geometry.
 | 1 | Lid | `lid.stl` | Opaque (the LED shines inside it) |
 | 3 | Keys | `key-light.stl`, `key-stop.stl`, `key-snooze.stl` | Your choice |
 | 1 | Switch plate | `switch-plate.stl` | Your choice |
+| 4 | Nut keepers | One front-left, front-right, rear-left and rear-right keeper | Opaque |
 
 STL files are in `case-v3/output`.
 
 ## Tools
 
-Soldering iron, screwdriver (Phillips or hex, depending on the head), a long screwdriver for the M3 x 25 lid screws, fine pliers.
+Soldering iron, screwdriver (Phillips or hex, depending on the head), fine pliers.

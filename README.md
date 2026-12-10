@@ -18,7 +18,7 @@ No account or cloud service is required. The app and clock communicate over Blue
 | --- | --- |
 | ![Clockinator, front-right CAD render](case-v3/renders/front-right.png) | ![Clockinator, rear CAD render](case-v3/renders/rear.png) |
 
-The enclosure combines a 3.7-inch e-paper display, a speaker, three keys and a light diffuser. A separate [phone dock](case-dock/README.md) can hold the phone, a Qi charging module and an NFC tag.
+The enclosure combines a 3.7-inch e-paper display, a speaker, three keys and an open LED visor. A separate [phone dock](case-dock/README.md) can hold the phone, a Qi charging module and an NFC tag.
 
 The Clockinator enclosure takes inspiration from the iPhone StandBy Mode Dock designed with OVERWERK, which in turn draws on Braun’s 1976 DN 40 electronic alarm clock by Dieter Rams and Dietrich Lubs. [iPhone StandBy Mode Dock on MakerWorld](https://makerworld.com/fr/models/615378-iphone-standby-mode-dock-designed-with-overwerk?from=search#profileId-538769) · [Braun design catalogue](https://assets.ctfassets.net/4m4ajbg1fhw2/2bT7ocvKzdTJOuLgFm88ca/c5265eca3453af67716293c7b8937c10/Braun-Products.pdf)
 
@@ -37,7 +37,7 @@ The Clockinator enclosure takes inspiration from the iPhone StandBy Mode Dock de
 
 - [`android/alarm_controller/`](android/alarm_controller/): Android app, Kotlin and Jetpack Compose.
 - [`esp32/clockinator/`](esp32/clockinator/): ESP32 Arduino firmware.
-- [Enclosure files](case-v3/): current enclosure, CAD scripts, renders and printable parts. See the [export status](case-v3/output/README.md) before using the native Fusion archive.
+- [Enclosure files](case-v3/): current enclosure, CAD scripts, renders and printable parts. [Download the Fusion model and print files](case-v3/output/README.md).
 - [Earlier design files](case-v2/): earlier enclosure prototype.
 - [`case-dock/`](case-dock/): phone dock.
 

@@ -1,104 +1,87 @@
-"""Prepare a white-background presentation copy of the rebuilt v3 assembly.
+"""Orthographic illustrations of the actual V3 CAD meshes, with per-pixel depth."""
+from pathlib import Path
+import numpy as np
+import trimesh
+from PIL import Image, ImageDraw, ImageFont
+OUT=Path(__file__).resolve().parents[1]/'output'
+VIS=OUT/'visual'
+FONT=Path('C:/Windows/Fonts')
 
-Run render_queue.py in a separate invocation after this script completes.
-"""
-import adsk.core
-import adsk.fusion
-import sys
-import types
+def font(size,bold=False):
+    return ImageFont.truetype(str(FONT/('arialbd.ttf' if bold else 'arial.ttf')),size)
 
 
-def run(_context: str):
-    app = adsk.core.Application.get()
-    source = list(doc for doc in app.documents if doc.name.startswith('Clockinator v3 - updated assembly'))[-1]
-    source.activate()
-    design = adsk.fusion.Design.cast(app.activeProduct)
-    root = design.rootComponent
-    enclosure = next(o.component for o in root.occurrences if o.name.startswith('Enclosure v3'))
-    manager = adsk.fusion.TemporaryBRepManager.get()
-    shapes = [(body.name, manager.copy(body)) for body in enclosure.bRepBodies
-              if '(variant)' not in body.name]
-    # E-paper mock display on the actual inclined screen plane, in millimetres.
-    import math
-    def ink_box(name, x0, x1, v0, v1, n0, n1):
-        v, n = (v0 + v1) / 2, (n0 + n1) / 2
-        shape = manager.createBox(adsk.core.OrientedBoundingBox3D.create(
-            adsk.core.Point3D.create((x0+x1)/20, (math.sqrt(3)/2*v+.5*n)/10, (-.5*v+math.sqrt(3)/2*n)/10),
-            adsk.core.Vector3D.create(1,0,0), adsk.core.Vector3D.create(0,math.sqrt(3)/2,-.5),
-            (x1-x0)/10, (v1-v0)/10, (n1-n0)/10))
-        shapes.append((name, shape))
-    ink_box('E-paper background', -40.8,40.8,-24.3,24.7,-1.6,-1.35)
-    segments = {'0':'ab cdef'.replace(' ',''), '7':'abc', '3':'abcdg'}
-    rects = {'a':(1,11,20.5,22), 'b':(10.5,12,11,21), 'c':(10.5,12,1,11),
-             'd':(1,11,0,1.5), 'e':(0,1.5,1,11), 'f':(0,1.5,11,21), 'g':(1,11,10.3,11.8)}
-    for digit,x in zip('0730',[-30,-15,4,19]):
-        for segment in segments[digit]:
-            x0,x1,y0,y1=rects[segment]
-            ink_box('E-paper ink',x+x0,x+x1,y0-8,y1-8,-1.34,-1.30)
-    for y in (0,7):
-        ink_box('E-paper ink',-.7,1.3,y,y+2,-1.34,-1.30)
-    # Small status marks preserve a quiet monochrome layout.
-    for x,width in [(-27,14),(-9,7),(2,10),(16,11)]:
-        ink_box('E-paper ink',x,x+width,-17,-16,-1.34,-1.30)
-    fasteners = next(o.component for o in root.occurrences if o.name.startswith('M3 fasteners v3'))
-    shapes.extend(('M3 screw', manager.copy(body)) for body in fasteners.bRepBodies)
+def draw_view(items, eye, size=(1080,690)):
+    mesh_items=[]
+    for name,color,translation in items:
+        mesh=trimesh.load_mesh(VIS/(name+'.stl'))
+        if not len(mesh.faces):
+            continue
+        vertices=mesh.vertices+np.asarray(translation)
+        mesh_items.append((vertices,mesh.faces,color))
+    eye=np.asarray(eye,dtype=float);eye/=np.linalg.norm(eye)
+    right=np.cross([0,1,0],eye);right/=np.linalg.norm(right)
+    up=np.cross(eye,right)
+    matrix=np.column_stack((right,up,eye))
+    projected=[(v@matrix,f,c) for v,f,c in mesh_items]
+    bounds=np.vstack([v[:,:2] for v,f,c in projected])
+    lo,hi=bounds.min(axis=0),bounds.max(axis=0)
+    scale=min((size[0]-100)/(hi[0]-lo[0]),(size[1]-65)/(hi[1]-lo[1]))
+    middle=(lo+hi)/2
+    light=eye*.75+np.array([-.15,.65,.1]);light/=np.linalg.norm(light)
+    faces=[]
+    for (vertices,indices,color),(proj,_,_) in zip(mesh_items,projected):
+        triangles=vertices[indices]
+        normals=np.cross(triangles[:,1]-triangles[:,0],triangles[:,2]-triangles[:,0])
+        lengths=np.linalg.norm(normals,axis=1)
+        normals/=np.maximum(lengths[:,None],1e-12)
+        visible=(normals@eye)>-1e-5
+        lighting=.62+.38*np.maximum(normals@light,0)
+        screen=proj[:,:2]-middle
+        screen[:,0]=screen[:,0]*scale+size[0]/2
+        screen[:,1]=-screen[:,1]*scale+size[1]/2
+        for i in np.flatnonzero(visible):
+            points=screen[indices[i]]
+            shade=tuple(np.clip(np.array(color)*lighting[i],0,255).astype(int))
+            faces.append((proj[indices[i],2],points,shade))
+    pixels=np.full((size[1],size[0],3),(248,248,244),dtype=np.uint8)
+    depth=np.full((size[1],size[0]),-np.inf)
+    # Per-pixel depth is required: the large planar interior triangles must
+    # not paint over curved exterior faces based only on centroid ordering.
+    for depths,points,color in faces:
+        x0=max(0,int(np.floor(points[:,0].min())));x1=min(size[0]-1,int(np.ceil(points[:,0].max())))
+        y0=max(0,int(np.floor(points[:,1].min())));y1=min(size[1]-1,int(np.ceil(points[:,1].max())))
+        if x1<x0 or y1<y0:
+            continue
+        a,b,c=points
+        den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1])
+        if abs(den)<1e-9:
+            continue
+        yy,xx=np.mgrid[y0:y1+1,x0:x1+1];xx=xx+.5;yy=yy+.5
+        wa=((b[1]-c[1])*(xx-c[0])+(c[0]-b[0])*(yy-c[1]))/den
+        wb=((c[1]-a[1])*(xx-c[0])+(a[0]-c[0])*(yy-c[1]))/den
+        wc=1-wa-wb
+        z=wa*depths[0]+wb*depths[1]+wc*depths[2]
+        local=depth[y0:y1+1,x0:x1+1]
+        mask=(wa>=-1e-8)&(wb>=-1e-8)&(wc>=-1e-8)&(z>local)
+        local[mask]=z[mask]
+        pixels[y0:y1+1,x0:x1+1][mask]=color
+    return Image.fromarray(pixels)
 
-    studio = next((doc for doc in app.documents if doc.name == 'Clockinator v3 - renders'), None)
-    if studio:
-        studio.activate()
-    else:
-        studio = app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
-        studio.name = 'Clockinator v3 - renders'
-    design = adsk.fusion.Design.cast(app.activeProduct)
-    root = design.rootComponent
-    for feature in list(root.features.baseFeatures):
-        feature.deleteMe()
-    library = next(lib for lib in app.materialLibraries
-                   if lib.appearances.itemByName('Plastique - Mat (blanc)'))
 
-    def appearance(name, colour, roughness):
-        material = design.appearances.itemByName(name)
-        if not material:
-            material = design.appearances.addByCopy(
-                library.appearances.itemByName('Plastique - Mat (blanc)'), name)
-        material.color = adsk.core.Color.create(*colour, 255)
-        material.roughness = roughness
-        return material
+def main():
+    colors = {'shell': (150,174,172), 'lid': (225,223,213), 'switch': (65,130,119),
+              'key': (83,94,98), 'closure': (155,131,98), 'keeper': (73,145,135),
+              'WeAct': (209,206,190)}
+    parts = [(p.stem,colors[p.stem.split('-')[0]],(0,0,0)) for p in VIS.glob('*.stl')]
+    renders = OUT.parent / 'renders'
+    renders.mkdir(exist_ok=True)
+    for name,eye in [('front-left',(-.9,.55,1.4)),('front-right',(.9,.55,1.4)),
+                     ('rear',(.4,.5,-1.6)),('top',(0,2,.01)),('side',(1.7,.25,.25))]:
+        draw_view(parts,eye).save(renders/(name+'.png'))
+    lower = [part for part in parts if part[0]=='shell']
+    draw_view(lower,(-.35,1.8,-.7)).save(renders/'switch-plate-supports.png')
 
-    white = appearance('V3 white plastic', (245, 245, 242), .55)
-    grey = appearance('V3 grey controls', (145, 148, 149), .5)
-    dark = appearance('V3 e-paper ink', (32, 34, 32), .95)
-    paper = appearance('V3 e-paper substrate', (204, 205, 191), .98)
-    base = root.features.baseFeatures.add()
-    base.startEdit()
-    for _, shape in shapes:
-        root.bRepBodies.add(shape, base)
-    base.finishEdit()
-    for index, (name, _) in enumerate(shapes):
-        body = root.bRepBodies.item(index)
-        body.name = name
-        if name == 'E-paper background':
-            body.appearance = paper
-        elif name == 'E-paper ink':
-            body.appearance = dark
-        elif name.startswith('Key ') or name == 'M3 screw':
-            body.appearance = grey
-        else:
-            body.appearance = white
-    root.isOriginFolderLightBulbOn = False
-    render = design.renderManager
-    assert render.activateRenderWorkspace()
-    scene = render.sceneSettings
-    scene.isGroundDisplayed = False
-    scene.backgroundSolidColor = adsk.core.Color.create(255, 255, 255, 255)
-    scene.cameraType = adsk.core.CameraTypes.OrthographicCameraType
-    scene.cameraExposure = 9.5
-    scene.brightness = 1800
-    scene.isDepthOfFieldEnabled = False
-    state = types.ModuleType('clockinator_v3_renders')
-    state.document = studio
-    state.source = source
-    state.jobs = []
-    sys.modules['clockinator_v3_renders'] = state
-    source.activate()
-    print('V3 presentation copy ready. Run render_queue.py next.')
+
+if __name__=='__main__':
+    main()

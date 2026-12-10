@@ -34,9 +34,7 @@ against the parts you actually buy.
 
 The current shell places the supplied ESP32 PCB 0.9 mm clear of the rear
 wall. Its supports were moved 1.5 mm inward to remove the former PCB-edge
-relief and keep all four bearing faces level. Use the corrected shell STL or
-STEP; the [export notes](../case-v3/output/README.md) distinguish these from the
-older native Fusion archive. Check that your actual USB cable reaches the
+relief and keep all four bearing faces level. Check that your actual USB cable reaches the
 connector through the opening before completing assembly.
 
 ### Buttons and light
@@ -57,18 +55,18 @@ enclosure or needed for the current light control.
 
 1. Check the [BOM](../case-v3/BOM.md), measure the actual display, board and speaker, and print fit-test parts using the [print guide](printing.md).
 2. Build and [flash the firmware](firmware.md) before enclosing the electronics. Confirm the board starts and advertises over BLE.
-3. With power disconnected, fit the ESP32, amplifier and speaker to their supports. Insert side-entry nuts before their access is obstructed. Screw lengths are model estimates; check engagement and clearance against the boards.
-4. Wire the display, amplifier, switches and LED from the tables above and the module manufacturers' pinouts. Keep wires clear of the switch travel, screw columns and diffuser rail. The plate no longer has cable notches; route wires through the remaining enclosure volume.
+3. With power disconnected, fit the ESP32, amplifier and speaker to their supports. Fit the board nuts from below. Screw lengths are model estimates; check engagement and clearance against the boards.
+4. Wire the display, amplifier, switches and LED from the tables above and the module manufacturers' pinouts. Keep wires clear of the switch travel, screw columns and lid posts. The plate no longer has cable notches; route wires through the remaining enclosure volume.
 5. Slide the display into its guides, prepare the switch plate and keys, and check that every key moves freely. The lid retains the display from above.
-6. Fit one diffuser and its slot plug. Dry-fit the lid before fastening: verify the display, wiring, keys and LED do not obstruct closure.
-7. The four M3 lid screws pass through lid and plate into the shell brackets. Tighten without crushing the plastic, then fit the adhesive feet.
+6. With the lid upside down, place each closure nut on its mounting post. Fit the matching nut keeper with its M3 x 12 keeper screw and nut.
+7. Position the switch plate on its four pins and lower the lid. Fit the four M3 x 12 closure screws from below and check key travel.
 8. Power the device, [pair the Android app](android.md), create a test routine and verify sound, Stop and Snooze. Check reconnect and power-cycle behaviour before relying on the clock for a morning alarm.
 
 This sequence has not yet been validated on a complete physical assembly.
 
 ### Enclosure and phone dock prototypes
 
-The current **v3 enclosure** has a removable lid, three low-profile keys, an e-paper window and a light diffuser. The [v3 bill of materials](../case-v3/BOM.md) lists electronics, fasteners and printable parts. [STL and CAD files](../case-v3/output/) include the shell, lid, switch plate, keys and diffuser variants. Fit, screw lengths, wiring and lighting still need validation on an assembled prototype.
+The current **v3 enclosure** has a removable lid, three low-profile keys, an e-paper window and an open LED visor. The [v3 bill of materials](../case-v3/BOM.md) lists electronics, fasteners and printable parts. [STL and CAD files](../case-v3/output/) include the shell, lid, switch plate, keys and four nut keepers. Fit, screw lengths, wiring and lighting still need validation on an assembled prototype.
 
 These are **CAD renders of the enclosure**, not photographs of an assembled device.
 

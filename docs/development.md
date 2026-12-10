@@ -49,16 +49,6 @@ Host tests do not validate the complete firmware build, BLE/TCP communication,
 NFC hardware, real-time cross-core delivery, display output or physical audio.
 Those need the ESP32 toolchain and, for functional validation, real hardware.
 
-## Plate geometry
+## Enclosure geometry
 
-With CadQuery 2.7.0, run:
-
-```sh
-python3 case-v3/fusion-work/export_plate_headless.py
-```
-
-This rebuilds the current switch plate, replaces it in the STEP and verifies the
-exported geometry and STL. It checks the continuous rear rib and top skin,
-switch openings, mounting holes, mesh closure and print-bed height. The
-[export notes](../case-v3/output/README.md) distinguish these outputs from the
-native Fusion archive.
+See the [V3 export instructions](../case-v3/output/README.md) for the FreeCAD generator, Fusion archive and printable files.
