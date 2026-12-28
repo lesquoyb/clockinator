@@ -28,7 +28,7 @@ On first launch:
 2. Optionally configure Wi-Fi during pairing or later in **Settings → Local Wi-Fi**. The current network name can be filled in automatically; Android still requires the password to be entered.
 3. Turn on the alarm clock and keep it nearby, then select it in setup.
 4. Create the first routine and choose its repeat days.
-5. To program tags, open **Settings → NFC Tags**, choose `ODODO` or `OBOULO`, then present a compatible tag when the phone says it is ready.
+5. To program tags, open **Settings → NFC Tags**, choose `ODODO` or `OBOULO`, then present a compatible tag when the phone says it is ready. Leaving the app before presenting a tag cancels the write.
 
 NFC support depends on the phone hardware. Do Not Disturb access must be granted separately in Android settings. Grayscale requires the `WRITE_SECURE_SETTINGS` system permission, which is not granted by default on a standard phone.
 

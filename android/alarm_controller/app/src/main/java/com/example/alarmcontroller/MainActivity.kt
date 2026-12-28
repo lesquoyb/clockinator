@@ -5,8 +5,6 @@ import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.nfc.NdefMessage
-import android.nfc.NdefRecord
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.example.alarmcontroller.alarm.nfc.NfcTagReader
 import com.example.alarmcontroller.communication.ble.BleAutoConnectService
 import com.example.alarmcontroller.communication.ble.ClockPresenceReceiver
 import com.example.alarmcontroller.ui.MainScreen
@@ -55,7 +54,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
-        checkNfcIntent(intent)
+        // A tag acts once: ignore its intent when Android recreates the activity
+        // or reopens the app from the recents screen.
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) checkNfcIntent(intent)
 
         // Retire the old waiting notification, including an already running service.
         BleAutoConnectService.stop(this)
@@ -93,7 +95,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         ClockPresenceReceiver.visible = true
         ClockPresenceReceiver.dismiss(this)
-        // Enable foreground NFC dispatch so the activity gets priority over all tags
+        // Enable foreground NFC dispatch so any tag can be read or written while the app is open
         val pi = PendingIntent.getActivity(
             this, 0,
             Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -106,6 +108,13 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         ClockPresenceReceiver.visible = false
         nfcAdapter?.disableForegroundDispatch(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the app cancels a pending write, so the next ODODO/OBOULO scan is read, not
+        // overwritten. Not in onPause: Android pauses the activity to deliver a scanned tag.
+        nfcWriteMode = null
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -143,53 +152,9 @@ class MainActivity : ComponentActivity() {
             viewModel.writeNfcTag(tag, writePayload)
         } else {
             // Normal mode: read and dispatch
-            val tagPayload = readNdefTextPayload(intent)
+            val tagPayload = NfcTagReader.readText(intent)
             viewModel.onNfcTagDetected(tagPayload)
         }
-    }
-
-    // ------------------------------------------------------------------
-    // NDEF helpers
-    // ------------------------------------------------------------------
-
-    /**
-     * Reads the first NDEF TEXT record from the intent and returns its text,
-     * or null if no TEXT record is found.
-     *
-     * NDEF TEXT record payload layout:
-     *   Byte 0    : status byte  (bits 0-5 = lang length, bit 7 = UTF-16 flag)
-     *   Bytes 1..N: language code (e.g. "en")
-     *   Rest      : actual text (UTF-8 or UTF-16)
-     */
-    private fun readNdefTextPayload(intent: Intent): String? {
-        val rawMessages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES, NdefMessage::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES)
-        } ?: return null
-
-        for (raw in rawMessages) {
-            val msg = raw as? NdefMessage ?: continue
-            for (record in msg.records) {
-                val text = extractTextFromRecord(record)
-                if (text != null) return text
-            }
-        }
-        return null
-    }
-
-    private fun extractTextFromRecord(record: NdefRecord): String? {
-        if (record.tnf != NdefRecord.TNF_WELL_KNOWN) return null
-        if (!record.type.contentEquals(NdefRecord.RTD_TEXT)) return null
-        return try {
-            val payload    = record.payload
-            val statusByte = payload[0].toInt() and 0xFF
-            val isUtf16    = (statusByte and 0x80) != 0
-            val langLen    = statusByte and 0x3F
-            val encoding   = if (isUtf16) Charsets.UTF_16 else Charsets.UTF_8
-            String(payload, 1 + langLen, payload.size - 1 - langLen, encoding).trim()
-        } catch (_: Exception) { null }
     }
 
     // ------------------------------------------------------------------

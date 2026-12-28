@@ -32,6 +32,12 @@ class NfcActionHandler(private val context: Context) {
     companion object {
         const val TAG_PAYLOAD_ODODO  = "ODODO"   // bedtime / lock-phone tag
         const val TAG_PAYLOAD_OBOULO = "OBOULO"  // wakeup tag
+
+        private fun normalize(payload: String?): String? = payload?.trim()?.uppercase()
+
+        /** True for the tags allowed to open the app: ODODO and OBOULO. */
+        fun isRoutineTag(payload: String?): Boolean =
+            normalize(payload).let { it == TAG_PAYLOAD_ODODO || it == TAG_PAYLOAD_OBOULO }
     }
 
     private val repository   = AlarmRepository(context)
@@ -70,8 +76,7 @@ class NfcActionHandler(private val context: Context) {
     // ------------------------------------------------------------------
 
     fun handleNfcTagScanned(tagPayload: String? = null): NfcResult {
-        val payload = tagPayload?.trim()?.uppercase()
-        return when (payload) {
+        return when (normalize(tagPayload)) {
             TAG_PAYLOAD_ODODO  -> handleOdodo()
             TAG_PAYLOAD_OBOULO -> handleOboulo()
             else               -> NfcResult.UnknownTag(tagPayload)
